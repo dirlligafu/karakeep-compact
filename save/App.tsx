@@ -10,9 +10,14 @@ import { getSettings } from '@/lib/settings'
 
 type Status = 'idle' | 'loading' | 'success' | 'partial' | 'error'
 
+// La popup est ouverte avec l'URL et le titre en query string (menu contextuel), ou
+// sans rien (bouton « Add »). Ces paramètres ne changent jamais pendant la vie de la
+// fenêtre : on les lit une fois, au chargement du module.
+const params = new URLSearchParams(window.location.search)
+
 export default function App() {
-  const [url, setUrl] = useState('')
-  const [title, setTitle] = useState('')
+  const [url, setUrl] = useState(params.get('url') ?? '')
+  const [title, setTitle] = useState(params.get('title') ?? '')
   const [note, setNote] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [tagSuggestions, setTagSuggestions] = useState<KTag[]>([])
@@ -33,14 +38,8 @@ export default function App() {
   const [alreadyBookmarked, setAlreadyBookmarked] = useState(false)
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const paramUrl = params.get('url')
-    const paramTitle = params.get('title')
-
-    if (paramUrl) {
-      setUrl(paramUrl)
-      setTitle(paramTitle ?? '')
-    } else {
+    // Pas de paramètre : on se rabat sur l'onglet actif.
+    if (!params.get('url')) {
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
         const tab = tabs[0]
         if (tab?.url) setUrl(tab.url)
@@ -93,72 +92,71 @@ export default function App() {
     setStatus('loading')
     setErrorMsg('')
 
-    getSettings().then(async (cfg) => {
-      if (!cfg.serverUrl || !cfg.apiKey) {
-        setErrorMsg('Not configured — open Settings to sign in.')
-        setStatus('error')
-        return
+    const cfg = await getSettings()
+    if (!cfg.serverUrl || !cfg.apiKey) {
+      setErrorMsg('Not configured — open Settings to sign in.')
+      setStatus('error')
+      return
+    }
+
+    try {
+      const res = await fetch(`${cfg.serverUrl}/api/v1/bookmarks`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${cfg.apiKey}`,
+        },
+        body: JSON.stringify({
+          type: 'link',
+          url,
+          title,
+          note: note || undefined,
+        }),
+      })
+
+      if (!res.ok) {
+        const text = await res.text()
+        throw new Error(`${res.status} — ${text}`)
       }
 
-      try {
-        const res = await fetch(`${cfg.serverUrl}/api/v1/bookmarks`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${cfg.apiKey}`,
-          },
-          body: JSON.stringify({
-            type: 'link',
-            url,
-            title,
-            note: note || undefined,
-          }),
-        })
+      const bookmark = await res.json() as { id: string }
 
-        if (!res.ok) {
-          const text = await res.text()
-          throw new Error(`${res.status} — ${text}`)
-        }
+      const listPromise = selectedListId
+        ? fetch(`${cfg.serverUrl}/api/v1/lists/${selectedListId}/bookmarks/${bookmark.id}`, {
+            method: 'PUT',
+            headers: { Authorization: `Bearer ${cfg.apiKey}` },
+          })
+            .then((res) => { if (!res.ok) throw new Error(`Status ${res.status}`) })
+            .catch((e: Error) => new Error(`List: ${e.message}`))
+        : Promise.resolve()
 
-        const bookmark = await res.json() as { id: string }
+      const tagsPromise = tags.length > 0
+        ? fetch(`${cfg.serverUrl}/api/v1/bookmarks/${bookmark.id}/tags`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${cfg.apiKey}`,
+            },
+            body: JSON.stringify({ tags: tags.map((tagName) => ({ tagName })) }),
+          })
+            .then((res) => { if (!res.ok) throw new Error(`Status ${res.status}`) })
+            .catch((e: Error) => new Error(`Tags: ${e.message}`))
+        : Promise.resolve()
 
-        const listPromise = selectedListId
-          ? fetch(`${cfg.serverUrl}/api/v1/lists/${selectedListId}/bookmarks/${bookmark.id}`, {
-              method: 'PUT',
-              headers: { Authorization: `Bearer ${cfg.apiKey}` },
-            })
-              .then((res) => { if (!res.ok) throw new Error(`Status ${res.status}`) })
-              .catch((e: Error) => new Error(`List: ${e.message}`))
-          : Promise.resolve()
+      const results = await Promise.all([listPromise, tagsPromise])
+      const errors = results.filter((r): r is Error => r instanceof Error)
 
-        const tagsPromise = tags.length > 0
-          ? fetch(`${cfg.serverUrl}/api/v1/bookmarks/${bookmark.id}/tags`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${cfg.apiKey}`,
-              },
-              body: JSON.stringify({ tags: tags.map((tagName) => ({ tagName })) }),
-            })
-              .then((res) => { if (!res.ok) throw new Error(`Status ${res.status}`) })
-              .catch((e: Error) => new Error(`Tags: ${e.message}`))
-          : Promise.resolve()
-
-        const results = await Promise.all([listPromise, tagsPromise])
-        const errors = results.filter((r): r is Error => r instanceof Error)
-
-        if (errors.length > 0) {
-          setErrorMsg(`Saved, but: ${errors.map((e) => e.message).join(', ')}`)
-          setStatus('partial')
-        } else {
-          setStatus('success')
-          setTimeout(() => window.close(), 1200)
-        }
-      } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : String(err))
-        setStatus('error')
+      if (errors.length > 0) {
+        setErrorMsg(`Saved, but: ${errors.map((e) => e.message).join(', ')}`)
+        setStatus('partial')
+      } else {
+        setStatus('success')
+        setTimeout(() => window.close(), 1200)
       }
-    })
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err))
+      setStatus('error')
+    }
   }
 
   if (configured === false) {

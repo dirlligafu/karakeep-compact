@@ -3,10 +3,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { saveSettings } from '@/lib/settings'
+import { requestServerPermission } from '@/lib/permissions'
 
 export default function SetupPage({ onNext }: { onNext: () => void }) {
   const [url, setUrl] = useState('')
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -15,6 +17,17 @@ export default function SetupPage({ onNext }: { onNext: () => void }) {
       setError('URL must start with http:// or https://')
       return
     }
+
+    // Chrome n'autorise les requêtes vers ce serveur que si l'utilisateur accorde
+    // la permission. La demande doit partir du clic, sans await avant elle.
+    setLoading(true)
+    const granted = await requestServerPermission(clean)
+    setLoading(false)
+    if (!granted) {
+      setError('Access to this server was denied. Karakeep Compact cannot reach it without it.')
+      return
+    }
+
     await saveSettings({ serverUrl: clean })
     onNext()
   }
@@ -41,8 +54,8 @@ export default function SetupPage({ onNext }: { onNext: () => void }) {
           />
           {error && <p className="text-xs text-destructive">{error}</p>}
         </div>
-        <Button type="submit" className="w-full" disabled={!url.trim()}>
-          Continue
+        <Button type="submit" className="w-full" disabled={loading || !url.trim()}>
+          {loading ? 'Waiting for permission…' : 'Continue'}
         </Button>
       </form>
 

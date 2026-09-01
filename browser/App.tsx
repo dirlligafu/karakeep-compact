@@ -31,24 +31,31 @@ function BookmarkCard({ bookmark, serverUrl, apiKey, onEdit, onUpdate, onDelete,
 
   const [saving, setSaving] = useState<string | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
+  const [actionError, setActionError] = useState('')
 
   async function toggleFav(e: React.MouseEvent) {
     e.preventDefault()
     setSaving('fav')
+    setActionError('')
     try {
       const updated = await patchBookmark(serverUrl, apiKey, bookmark.id, { favourited: !bookmark.favourited })
       onUpdate(updated)
-    } catch {}
+    } catch {
+      setActionError('Failed to update favourite.')
+    }
     finally { setSaving(null) }
   }
 
   async function toggleArchive(e: React.MouseEvent) {
     e.preventDefault()
     setSaving('archive')
+    setActionError('')
     try {
       const updated = await patchBookmark(serverUrl, apiKey, bookmark.id, { archived: !bookmark.archived })
       onUpdate(updated)
-    } catch {}
+    } catch {
+      setActionError('Failed to archive.')
+    }
     finally { setSaving(null) }
   }
 
@@ -106,6 +113,10 @@ function BookmarkCard({ bookmark, serverUrl, apiKey, onEdit, onUpdate, onDelete,
           )}
         </div>
       </a>
+
+      {actionError && (
+        <p className="text-xs text-destructive px-4 pb-2">{actionError}</p>
+      )}
 
       {/* Barre d'actions au survol */}
       <div className="absolute top-2 right-2 hidden group-hover:flex items-center gap-0.5 bg-background border rounded shadow-sm px-1 py-0.5">
@@ -245,20 +256,19 @@ export default function App() {
     }
   }, [])
 
-  // Vider immédiatement la liste dès qu'on commence à taper
-  useEffect(() => {
-    if (searchInput.trim()) setBookmarks([])
-  }, [searchInput])
-
   // Debounce 400ms
   useEffect(() => {
     const timer = setTimeout(() => setSearchQuery(searchInput.trim()), 400)
     return () => clearTimeout(timer)
   }, [searchInput])
 
+  // Chargement des bookmarks quand la config, la collection ou la requête change.
+  // loadBookmarks pose son état « loading » de façon synchrone : c'est justement ce
+  // qu'on veut ici, mais la règle ne sait pas distinguer ce cas d'un setState en
+  // cascade — d'où la désactivation ciblée.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!cfg) return
-    setSelectedBookmark(null)
     if (searchQuery) {
       loadBookmarks(cfg, null, undefined, searchQuery)
     } else if (selectedId === '__unsorted__') {
@@ -267,6 +277,7 @@ export default function App() {
       loadBookmarks(cfg, selectedId)
     }
   }, [cfg, selectedId, searchQuery, loadBookmarks])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   function handleBookmarkUpdate(updated: KBookmark) {
     setBookmarks((prev) => {
@@ -276,9 +287,17 @@ export default function App() {
     })
   }
 
-  function handleSelect(id: string) {
+  function handleSelect(id: string | null) {
     setSelectedId(id)
     setSelectedBookmark(null)
+  }
+
+  // Saisie dans la recherche : on vide la liste tout de suite et on ferme le détail,
+  // la requête elle-même part après le debounce.
+  function handleSearchInput(value: string) {
+    setSearchInput(value)
+    setSelectedBookmark(null)
+    if (value.trim()) setBookmarks([])
   }
 
   function handleOpenAddPopup() {
@@ -296,6 +315,7 @@ export default function App() {
   const [rootName, setRootName] = useState('')
   const [rootIcon, setRootIcon] = useState('')
   const [rootSaving, setRootSaving] = useState(false)
+  const [rootError, setRootError] = useState('')
 
   function handleResizeStart(e: React.MouseEvent) {
     e.preventDefault()
@@ -331,7 +351,7 @@ export default function App() {
     onDelete: async (node) => {
       if (!cfg) return
       await deleteList(cfg.serverUrl, cfg.apiKey, node.id)
-      if (selectedId === node.id) setSelectedId(null)
+      if (selectedId === node.id) handleSelect(null)
       await reloadCollections(cfg)
     },
     onCreateNested: async (node, name, icon) => {
@@ -427,7 +447,7 @@ export default function App() {
           {/* All bookmarks */}
           <button
             type="button"
-            onClick={() => setSelectedId(null)}
+            onClick={() => handleSelect(null)}
             className={cn(
               'w-full flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors',
               selectedId === null && 'bg-primary text-primary-foreground hover:bg-primary'
@@ -440,7 +460,7 @@ export default function App() {
           {/* Favourites */}
           <button
             type="button"
-            onClick={() => setSelectedId('__favourites__')}
+            onClick={() => handleSelect('__favourites__')}
             className={cn(
               'w-full flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors',
               selectedId === '__favourites__' && 'bg-primary text-primary-foreground hover:bg-primary'
@@ -453,7 +473,7 @@ export default function App() {
           {/* Archived */}
           <button
             type="button"
-            onClick={() => setSelectedId('__archived__')}
+            onClick={() => handleSelect('__archived__')}
             className={cn(
               'w-full flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors',
               selectedId === '__archived__' && 'bg-primary text-primary-foreground hover:bg-primary'
@@ -466,7 +486,7 @@ export default function App() {
           {/* Not sorted */}
           <button
             type="button"
-            onClick={() => setSelectedId('__unsorted__')}
+            onClick={() => handleSelect('__unsorted__')}
             className={cn(
               'w-full flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted transition-colors',
               selectedId === '__unsorted__' && 'bg-primary text-primary-foreground hover:bg-primary'
@@ -511,13 +531,16 @@ export default function App() {
                 e.preventDefault()
                 if (!cfg || !rootName.trim()) return
                 setRootSaving(true)
+                setRootError('')
                 try {
                   await createList(cfg.serverUrl, cfg.apiKey, rootName.trim(), rootIcon.trim() || '📁')
                   await reloadCollections(cfg)
                   setCreatingRoot(false)
                   setRootName('')
                   setRootIcon('')
-                } catch {}
+                } catch {
+                  setRootError('Failed to create.')
+                }
                 finally { setRootSaving(false) }
               }}
               className="flex items-center gap-1 py-1 px-2"
@@ -540,6 +563,9 @@ export default function App() {
               <button type="button" onClick={() => setCreatingRoot(false)} className="text-xs text-muted-foreground hover:underline shrink-0 px-0.5">✗</button>
             </form>
           )}
+          {creatingRoot && rootError && (
+            <p className="text-xs text-destructive px-2 pb-1">{rootError}</p>
+          )}
 
           {/* Arborescence */}
           <ListSelector
@@ -560,7 +586,7 @@ export default function App() {
                 <button
                   key={tag.id}
                   type="button"
-                  onClick={() => setSelectedId(`__tag__${tag.id}`)}
+                  onClick={() => handleSelect(`__tag__${tag.id}`)}
                   className={cn(
                     'w-full flex items-center gap-2 rounded px-2 py-1 text-sm hover:bg-muted transition-colors',
                     selectedId === `__tag__${tag.id}` && 'bg-primary text-primary-foreground hover:bg-primary'
@@ -628,14 +654,14 @@ export default function App() {
                 <input
                   type="text"
                   value={searchInput}
-                  onChange={(e) => setSearchInput(e.target.value)}
+                  onChange={(e) => handleSearchInput(e.target.value)}
                   placeholder="Search all bookmarks…"
                   className="w-full pl-7 pr-7 py-1.5 text-sm rounded-md border bg-background outline-none focus:ring-1 focus:ring-primary"
                 />
                 {searchInput && (
                   <button
                     type="button"
-                    onClick={() => setSearchInput('')}
+                    onClick={() => handleSearchInput('')}
                     className="absolute right-1.5 flex items-center justify-center w-5 h-5 rounded text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                   ><X size={12} /></button>
                 )}

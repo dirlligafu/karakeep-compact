@@ -49,6 +49,19 @@ Opens on toolbar click, right-click menu, or "+ Add" button:
 - Badge tracker toggle (shows already saved tab indicator per tab with a green dot on the extension icon _like the official extension_)
 - API key automatically revoked server side when the extension is logged out (_like the official extension_)
 
+#### Permissions & storage
+
+When you enter your server URL, Chrome asks you to allow the extension to access that
+single host. This is required: a Manifest V3 extension may only make cross-origin
+requests to origins it has been granted. The extension declares no host up front —
+it asks for yours, and nothing else. If a configuration predates this behaviour, the
+Settings page shows a banner with a button to grant it.
+
+Your preferences (server URL, theme, badge) live in `chrome.storage.sync` and follow
+you across machines through your Chrome account. Your **API key never does**: it is
+kept in `chrome.storage.local`, on that machine only. An existing key stored in sync
+is moved to local automatically on first read.
+
 ### Context menu
 Right-click any page → opens the save popup to select the destination list (_like the official extension_)
 
@@ -77,7 +90,8 @@ No UI framework heavier than Base UI. No Redux. State lives in React (`useState`
 │   ├── background.ts          # Service worker — context menu, badge, tab check
 │   ├── lib/
 │   │   ├── karakeep.ts        # All API calls (REST + tRPC)
-│   │   └── settings.ts        # chrome.storage.sync wrapper
+│   │   ├── permissions.ts     # Optional host permission for the server origin
+│   │   └── settings.ts        # chrome.storage wrapper (prefs in sync, key in local)
 │   └── components/
 │       ├── ListSelector.tsx   # Recursive collection tree with drag & drop
 │       └── CollectionPicker.tsx  # Dropdown tree for save popup
@@ -129,7 +143,8 @@ npm run build
 2. Enable **Developer mode**
 3. Click **Load unpacked** → select the `dist` folder
 4. Open Settings (Karakeep Compact → Settings)
-5. Enter your Karakeep server URL and API key or login and password
+5. Enter your Karakeep server URL and accept the permission prompt for that host
+6. Sign in with your API key, or your login and password
 
 ---
 

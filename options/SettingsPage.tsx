@@ -4,12 +4,25 @@ import { cn } from '@/lib/utils'
 import { useSettings, saveSettings, applyTheme } from '@/lib/settings'
 import type { Settings } from '@/lib/settings'
 import { apiKeyRevoke, whoami } from '@/lib/auth'
+import { hasServerPermission, requestServerPermission } from '@/lib/permissions'
 
 export default function SettingsPage({ onLogout }: { onLogout: () => void }) {
   const { settings } = useSettings()
   const [email, setEmail] = useState<string | null>(null)
   const [emailLoading, setEmailLoading] = useState(true)
   const [logoutLoading, setLogoutLoading] = useState(false)
+  const [hasAccess, setHasAccess] = useState(true)
+
+  // Rattrapage : une config créée avant l'introduction des permissions d'hôte
+  // n'a jamais accordé l'accès au serveur. On propose de le faire ici.
+  useEffect(() => {
+    if (!settings.serverUrl) return
+    hasServerPermission(settings.serverUrl).then(setHasAccess)
+  }, [settings.serverUrl])
+
+  async function handleGrantAccess() {
+    setHasAccess(await requestServerPermission(settings.serverUrl))
+  }
 
   useEffect(() => {
     if (!settings.serverUrl || !settings.apiKey) return
@@ -54,6 +67,21 @@ export default function SettingsPage({ onLogout }: { onLogout: () => void }) {
           </span>
         </div>
       </div>
+
+      {/* Accès au serveur — visible seulement si la permission manque */}
+      {!hasAccess && (
+        <div className="rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 space-y-2">
+          <p className="text-sm font-medium">Server access not granted</p>
+          <p className="text-xs text-muted-foreground">
+            Chrome has not been told that this extension may contact {settings.serverUrl}.
+            It currently works only because your server allows it; grant the permission to
+            make it explicit.
+          </p>
+          <Button onClick={handleGrantAccess} variant="outline" className="w-full">
+            Grant access to this server
+          </Button>
+        </div>
+      )}
 
       {/* Thème */}
       <div className="rounded-lg border px-4 py-3 space-y-3">

@@ -67,8 +67,8 @@ async function updateBadge(tabId: number, url?: string) {
   }
 }
 
-chrome.storage.onChanged.addListener(async (changes) => {
-  if (!changes.settings) return
+chrome.storage.onChanged.addListener(async (changes, area) => {
+  if (area !== 'sync' || !changes.settings) return
   const newSettings = changes.settings.newValue as { showCountBadge?: boolean } | undefined
   if (newSettings && !newSettings.showCountBadge) {
     const tabs = await chrome.tabs.query({})

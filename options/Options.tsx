@@ -8,36 +8,40 @@ type Page = 'setup' | 'signin' | 'settings'
 
 export default function OptionsApp() {
   const { settings, loaded } = useSettings()
-  const [page, setPage] = useState<Page>('settings')
+
+  // La page se déduit de l'état de la config, elle n'a pas à être stockée.
+  // Seule exception : `forceSetup`, quand l'utilisateur revient volontairement
+  // changer l'URL du serveur (retour depuis la connexion, ou déconnexion).
+  const [forceSetup, setForceSetup] = useState(false)
+
+  function currentPage(): Page {
+    if (forceSetup || !settings.serverUrl) return 'setup'
+    if (!settings.apiKey) return 'signin'
+    return 'settings'
+  }
 
   // Sync thème à chaque changement de settings
   useEffect(() => {
     if (loaded) applyTheme(settings.theme)
   }, [settings.theme, loaded])
 
-  // Auto-route selon l'état de la config
-  useEffect(() => {
-    if (!loaded) return
-    if (!settings.serverUrl) setPage('setup')
-    else if (!settings.apiKey) setPage('signin')
-    else setPage('settings')
-  }, [loaded, settings.serverUrl, settings.apiKey])
-
   if (!loaded) return null
 
+  const page = currentPage()
+
   if (page === 'setup') {
-    return <SetupPage onNext={() => setPage('signin')} />
+    return <SetupPage onNext={() => setForceSetup(false)} />
   }
 
   if (page === 'signin') {
     return (
       <SignInPage
         serverUrl={settings.serverUrl}
-        onSuccess={() => setPage('settings')}
-        onBack={() => setPage('setup')}
+        onSuccess={() => setForceSetup(false)}
+        onBack={() => setForceSetup(true)}
       />
     )
   }
 
-  return <SettingsPage onLogout={() => setPage('setup')} />
+  return <SettingsPage onLogout={() => setForceSetup(true)} />
 }

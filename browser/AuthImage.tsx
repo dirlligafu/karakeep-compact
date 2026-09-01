@@ -4,15 +4,24 @@ export function AuthImage({ src, apiKey, className }: { src: string; apiKey: str
   const [blobUrl, setBlobUrl] = useState<string | null>(null)
 
   useEffect(() => {
-    let objectUrl: string
+    // Le fetch peut se terminer après le démontage : sans le drapeau, on créerait
+    // un objectURL que le cleanup, déjà passé, ne révoquerait jamais.
+    let cancelled = false
+    let objectUrl: string | null = null
+
     fetch(src, { headers: { Authorization: `Bearer ${apiKey}` } })
       .then((res) => res.blob())
       .then((blob) => {
+        if (cancelled) return
         objectUrl = URL.createObjectURL(blob)
         setBlobUrl(objectUrl)
       })
       .catch(() => {})
-    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl) }
+
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
   }, [src, apiKey])
 
   if (!blobUrl) return null

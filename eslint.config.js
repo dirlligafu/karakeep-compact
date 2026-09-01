@@ -20,4 +20,12 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // Composants shadcn générés : ils exportent leurs `variants` à côté du composant,
+    // ce que react-refresh interdit. On ne réécrit pas du code généré pour ça.
+    files: ['src/components/ui/**/*.{ts,tsx}'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])
